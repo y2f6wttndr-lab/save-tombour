@@ -1,10 +1,11 @@
-# Compile TAMBOUR SYNTHE depuis tambour5-synthe/, sans signature.
+# Compile les versions TAMBOUR présentes dans le dépôt, sans signature :
+# tambour5-synthe/, tambour5-batterie/, tambour-mixer-nouveau/, tambour-mixer/.
 # Détecte automatiquement :
 #   - un dépôt export (moteur/ et index.html à la racine) ;
 #   - le monorepo (tambour5-synthe/ et/ou tambour5-batterie/).
 # Aucun chemin « moteur/moteur.js » n'est codé en dur : c'est ce qui faisait
 # échouer l'ancien workflow quand l'app était dans un sous-dossier.
-name: TAMBOUR SYNTHE (IPA non signée)
+name: TAMBOUR versions (IPA non signées)
 
 on:
   push:
@@ -34,7 +35,7 @@ jobs:
         run: |
           APPS=""
           [ -f moteur/moteur.js ] && [ -f index.html ] && APPS="."
-          for D in tambour5-synthe tambour5-batterie; do
+          for D in tambour5-synthe tambour5-batterie tambour-mixer-nouveau tambour-mixer; do
             [ -f "$D/moteur/moteur.js" ] && APPS="$APPS $D"
           done
           APPS="$(echo "$APPS" | xargs)"
@@ -79,7 +80,7 @@ jobs:
         run: |
           APPS=""
           [ -f moteur/moteur.js ] && [ -f index.html ] && APPS="."
-          for D in tambour5-synthe tambour5-batterie; do
+          for D in tambour5-synthe tambour5-batterie tambour-mixer-nouveau tambour-mixer; do
             [ -f "$D/moteur/moteur.js" ] && APPS="$APPS $D"
           done
           APPS="$(echo "$APPS" | xargs)"
