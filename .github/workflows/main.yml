@@ -1,101 +1,140 @@
-# Compile TAMBOUR SYNTHE en IPA NON SIGNÉE sur un Mac de GitHub.
+# Compile TAMBOUR SYNTHE depuis tambour5-synthe/, sans signature.
+# Détecte automatiquement :
+#   - un dépôt export (moteur/ et index.html à la racine) ;
+#   - le monorepo (tambour5-synthe/ et/ou tambour5-batterie/).
+# Aucun chemin « moteur/moteur.js » n'est codé en dur : c'est ce qui faisait
+# échouer l'ancien workflow quand l'app était dans un sous-dossier.
 name: TAMBOUR SYNTHE (IPA non signée)
 
 on:
   push:
-    branches: [main]
-    paths-ignore: ['**.md']
+    branches: [main, master]
   pull_request:
-    branches: [main]
-    paths-ignore: ['**.md']
+    branches: [main, master]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: tambour5-synthe-${{ github.ref }}
+  group: tambour-versions-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   verifications:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Syntaxe
+
+      - name: Trouver les applications
         run: |
-          node --check moteur/moteur.js
-          node --check moteur/engine/tambour-audio.js
-          node --check moteur/engine/worklet.js
-          node --check interface/ui-base.js
-      - name: Fichier unique
-        run: python3 outils/fichier-unique.py
+          APPS=""
+          [ -f moteur/moteur.js ] && [ -f index.html ] && APPS="."
+          for D in tambour5-synthe tambour5-batterie; do
+            [ -f "$D/moteur/moteur.js" ] && APPS="$APPS $D"
+          done
+          APPS="$(echo "$APPS" | xargs)"
+          if [ -z "$APPS" ]; then
+            echo "::error::Aucune app trouvée : ni moteur/moteur.js à la racine, ni tambour5-synthe/, ni tambour5-batterie/."
+            exit 1
+          fi
+          echo "APPS=$APPS" >> "$GITHUB_ENV"
+          echo "Applications : $APPS"
+
+      - name: Syntaxe de chaque version
+        run: |
+          set -e
+          for A in $APPS; do
+            echo "── $A"
+            node --check "$A/moteur/moteur.js"
+            if [ -f "$A/moteur/engine/tambour-audio.js" ]; then node --check "$A/moteur/engine/tambour-audio.js"; fi
+            if [ -f "$A/moteur/engine/worklet.js" ]; then node --check "$A/moteur/engine/worklet.js"; fi
+            if [ -f "$A/interface/ui-base.js" ]; then node --check "$A/interface/ui-base.js"; fi
+            if [ -f "$A/interface/ui-faceplate.js" ]; then node --check "$A/interface/ui-faceplate.js"; fi
+          done
+
+      - name: Fichiers uniques
+        run: |
+          for A in $APPS; do
+            if [ -f "$A/outils/fichier-unique.py" ]; then
+              python3 "$A/outils/fichier-unique.py"
+            fi
+          done
 
   ipa:
     if: github.event_name != 'pull_request'
     runs-on: macos-26
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
 
-      - name: Outils
+      - name: Trouver les applications
         run: |
-          xcodebuild -version
-          node -v
+          APPS=""
+          [ -f moteur/moteur.js ] && [ -f index.html ] && APPS="."
+          for D in tambour5-synthe tambour5-batterie; do
+            [ -f "$D/moteur/moteur.js" ] && APPS="$APPS $D"
+          done
+          APPS="$(echo "$APPS" | xargs)"
+          echo "APPS=$APPS" >> "$GITHUB_ENV"
+          echo "Applications : $APPS"
 
-      - name: Dossier web et dépendances
+      - name: Compiler chaque version
         run: |
-          rm -rf web out build
-          mkdir -p web
-          cp index.html web/
-          cp -R interface web/
-          cp -R moteur web/
-          cp -R fonts web/
-          cp midi-ios.js web/
-          npm install
-
-      - name: Projet iOS, micro et compilation
-        run: |
-          if [ ! -d ios/App ]; then npx cap add ios; fi
-          npx cap sync ios
-          PLIST=ios/App/App/Info.plist
-          if [ -f "$PLIST" ]; then
-            /usr/libexec/PlistBuddy -c "Add :NSMicrophoneUsageDescription string 'TAMBOUR SYNTHE enregistre votre voix pour FREDONNE et la parole.'" "$PLIST" 2>/dev/null || \
-            /usr/libexec/PlistBuddy -c "Set :NSMicrophoneUsageDescription 'TAMBOUR SYNTHE enregistre votre voix pour FREDONNE et la parole.'" "$PLIST"
-          fi
-          set +e
-          cd ios/App
-          xcodebuild -project App.xcodeproj -scheme App -configuration Release -sdk iphoneos \
-            -destination 'generic/platform=iOS' -derivedDataPath ../../build \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            CURRENT_PROJECT_VERSION=${{ github.run_number }} build
-          STATUT=$?
-          if [ $STATUT -ne 0 ]; then
-            xcodebuild -project App.xcodeproj -target App -configuration Release -sdk iphoneos \
+          set -e
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          for A in $APPS; do
+            N="$(basename "$A")"; [ "$N" = "." ] && N="tambour5"
+            echo "════ $N ════"
+            cd "$GITHUB_WORKSPACE/$A"
+            rm -rf web out build
+            mkdir -p web
+            cp index.html web/
+            cp -R interface web/
+            cp -R moteur web/
+            [ -d fonts ] && cp -R fonts web/
+            [ -f midi-ios.js ] && cp midi-ios.js web/
+            npm install
+            if [ ! -d ios/App ]; then npx cap add ios; fi
+            npx cap sync ios
+            PLIST=ios/App/App/Info.plist
+            if [ -f "$PLIST" ]; then
+              /usr/libexec/PlistBuddy -c "Add :NSMicrophoneUsageDescription string 'TAMBOUR enregistre votre voix pour FREDONNE et la parole.'" "$PLIST" 2>/dev/null || \
+              /usr/libexec/PlistBuddy -c "Set :NSMicrophoneUsageDescription 'TAMBOUR enregistre votre voix pour FREDONNE et la parole.'" "$PLIST"
+            fi
+            set +e
+            (cd ios/App && xcodebuild -project App.xcodeproj -scheme App -configuration Release -sdk iphoneos \
               -destination 'generic/platform=iOS' -derivedDataPath ../../build \
-              CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
-            STATUT=$?
-          fi
-          exit $STATUT
-
-      - name: Emballage IPA
-        run: |
-          APP=build/Build/Products/Release-iphoneos/App.app
-          test -d "$APP" || { echo "App.app introuvable"; exit 1; }
-          mkdir -p out/Payload
-          cp -R "$APP" out/Payload/
-          cd out && zip -qry TAMBOUR-SYNTHE.ipa Payload
-          ls -lh TAMBOUR-SYNTHE.ipa
+              CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+              CURRENT_PROJECT_VERSION=${{ github.run_number }} build)
+            ST=$?
+            if [ $ST -ne 0 ]; then
+              (cd ios/App && xcodebuild -project App.xcodeproj -target App -configuration Release -sdk iphoneos \
+                -destination 'generic/platform=iOS' -derivedDataPath ../../build \
+                CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build)
+              ST=$?
+            fi
+            set -e
+            [ $ST -eq 0 ] || { echo "::error::compilation impossible pour $N"; exit 1; }
+            APP="build/Build/Products/Release-iphoneos/App.app"
+            test -d "$APP" || { echo "::error::App.app introuvable pour $N"; exit 1; }
+            rm -rf out; mkdir -p out/Payload
+            cp -R "$APP" out/Payload/
+            (cd out && zip -qry "$N-TAMBOUR.ipa" Payload)
+            cp "out/$N-TAMBOUR.ipa" "$GITHUB_WORKSPACE/out/$N-TAMBOUR.ipa"
+            echo "✓ out/$N-TAMBOUR.ipa"
+          done
+          ls -lh "$GITHUB_WORKSPACE/out"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: TAMBOUR-SYNTHE-ipa-${{ github.run_number }}
-          path: out/TAMBOUR-SYNTHE.ipa
+          name: TAMBOUR-versions-${{ github.run_number }}
+          path: out/*.ipa
           retention-days: 14
