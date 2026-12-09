@@ -36,7 +36,7 @@ jobs:
           APPS=""
           [ -f moteur/moteur.js ] && [ -f index.html ] && APPS="."
           for D in tambour5-synthe tambour5-batterie tambour-mixer-nouveau tambour-mixer; do
-            [ -f "$D/moteur/moteur.js" ] && APPS="$APPS $D"
+            if [ -f "$D/index.html" ] && [ -f "$D/moteur/engine/tambour-audio.js" ]; then APPS="$APPS $D"; fi
           done
           APPS="$(echo "$APPS" | xargs)"
           if [ -z "$APPS" ]; then
@@ -51,7 +51,8 @@ jobs:
           set -e
           for A in $APPS; do
             echo "── $A"
-            node --check "$A/moteur/moteur.js"
+            if [ -f "$A/moteur/moteur.js" ]; then node --check "$A/moteur/moteur.js"; fi
+            if [ -f "$A/interface/app.js" ]; then node --check "$A/interface/app.js"; fi
             if [ -f "$A/moteur/engine/tambour-audio.js" ]; then node --check "$A/moteur/engine/tambour-audio.js"; fi
             if [ -f "$A/moteur/engine/worklet.js" ]; then node --check "$A/moteur/engine/worklet.js"; fi
             if [ -f "$A/interface/ui-base.js" ]; then node --check "$A/interface/ui-base.js"; fi
@@ -81,7 +82,7 @@ jobs:
           APPS=""
           [ -f moteur/moteur.js ] && [ -f index.html ] && APPS="."
           for D in tambour5-synthe tambour5-batterie tambour-mixer-nouveau tambour-mixer; do
-            [ -f "$D/moteur/moteur.js" ] && APPS="$APPS $D"
+            if [ -f "$D/index.html" ] && [ -f "$D/moteur/engine/tambour-audio.js" ]; then APPS="$APPS $D"; fi
           done
           APPS="$(echo "$APPS" | xargs)"
           echo "APPS=$APPS" >> "$GITHUB_ENV"
